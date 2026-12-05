@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}核对台 · 钟表馆{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>两座钟合录核对</h1>
+  <p class="hint">
+    选两张<strong>不同的已完工单</strong>，各单的“下一次敲击数”就是该钟本轮的应敲数。
+    填入每座钟预计首击的时刻、可前后浮动的毫秒数和固定击打间隔，再按录音顺序抄录每一声的时刻
+    （以录音起点计，单位毫秒，逗号或空格分隔）。同一座钟整轮可早响或晚响，各击共用一个偏移；
+    每声另容许 {{ 20 }} 毫秒抄录误差。系统按“每声对一击、每击至多一声、两座合计至多漏一击”核对。
+  </p>
+  {% if not completed %}
+    <div class="notice notice-stop">
+      还没有“已完工”的调校单。先到
+      <a href="{{ url_for('index') }}">调校台</a>
+      把两张单跑到完工，再来核对。
+    </div>
+  {% elif completed|length < 2 %}
+    <div class="notice notice-stop">
+      只有 1 张已完工单，核对需要两张不同的完工单，请先再完工一张。
+    </div>
+  {% endif %}
+  {% set f = form if form else {} %}
+  <form class="grid" method="post" action="{{ url_for('create_check') }}">
+    <label>A 钟完工单（应敲数取该单的下一次敲击数）
+      <select name="session_a" required>
+        {% for s in completed %}
+          <option value="{{ s.id }}" {% if f.get('session_a')|string == s.id|string %}selected{% endif %}>
+            #{{ s.id }} · 目标 {{ s.target }} 点 · 下一次敲 {{ s.next_strike }} 下
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>B 钟完工单（须与 A 不同）
+      <select name="session_b" required>
+        {% for s in completed %}
+          <option value="{{ s.id }}" {% if f.get('session_b')|string == s.id|string %}selected{% endif %}>
+            #{{ s.id }} · 目标 {{ s.target }} 点 · 下一次敲 {{ s.next_strike }} 下
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label>A 钟预计首击时刻（毫秒）
+      <input type="number" name="first_a" min="0" required value="{{ f.get('first_a', 1000) }}">
+    </label>
+    <label>A 钟前后浮动（毫秒）
+      <input type="number" name="jitter_a" min="0" required value="{{ f.get('jitter_a', 30) }}">
+    </label>
+    <label>A 钟固定击打间隔（毫秒）
+      <input type="number" name="interval_a" min="1" required value="{{ f.get('interval_a', 1000) }}">
+    </label>
+
+    <label>B 钟预计首击时刻（毫秒）
+      <input type="number" name="first_b" min="0" required value="{{ f.get('first_b', 1500) }}">
+    </label>
+    <label>B 钟前后浮动（毫秒）
+      <input type="number" name="jitter_b" min="0" required value="{{ f.get('jitter_b', 30) }}">
+    </label>
+    <label>B 钟固定击打间隔（毫秒）
+      <input type="number" name="interval_b" min="1" required value="{{ f.get('interval_b', 800) }}">
+    </label>
+
+    <label class="wide">实录每声时刻（毫秒，按录音先后抄录，逗号 / 空格 / 换行分隔）
+      <textarea name="sounds" rows="3" required
+                placeholder="例如：1012, 1495, 2008, 2301, 3005">{{ f.get('sounds', '') }}</textarea>
+    </label>
+    <div class="actions wide">
+      <button type="submit" {% if completed|length < 2 %}disabled{% endif %}>开始核对</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>核对记录</h2>
+  {% if checks %}
+    <table class="records">
+      <thead>
+        <tr>
+          <th>#</th><th>建单时间</th><th>完工单</th><th>应敲 A / B</th>
+          <th>分法数</th><th>结论</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in checks %}
+          <tr>
+            <td>{{ c.id }}</td>
+            <td class="mono">{{ c.created_at.replace('T', ' ') }}</td>
+            <td class="mono">#{{ c.session_a_id }} / #{{ c.session_b_id }}</td>
+            <td>{{ c.expected_a }} / {{ c.expected_b }}</td>
+            <td>{{ c.solution_count }}</td>
+            <td><span class="badge badge-check-{{ c.verdict }}">{{ c.verdict_label }}</span></td>
+            <td><a href="{{ url_for('check_detail', check_id=c.id) }}">打开</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="empty">还没有核对记录。</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -61,6 +61,40 @@ CREATE INDEX IF NOT EXISTS idx_steps_session
     ON steps(session_id, revision, seq);
 CREATE INDEX IF NOT EXISTS idx_events_session
     ON events(session_id, id);
+
+CREATE TABLE IF NOT EXISTS checks (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at     TEXT    NOT NULL,
+    updated_at     TEXT    NOT NULL,
+    session_a_id   INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    session_b_id   INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    expected_a     INTEGER NOT NULL,
+    expected_b     INTEGER NOT NULL,
+    first_a        INTEGER NOT NULL,
+    interval_a     INTEGER NOT NULL,
+    jitter_a       INTEGER NOT NULL,
+    first_b        INTEGER NOT NULL,
+    interval_b     INTEGER NOT NULL,
+    jitter_b       INTEGER NOT NULL,
+    sounds_json    TEXT    NOT NULL,
+    labels_json    TEXT    NOT NULL DEFAULT '{}',
+    verdict        TEXT    NOT NULL,
+    verdict_label  TEXT    NOT NULL,
+    result_reason  TEXT    NOT NULL,
+    solution_count INTEGER NOT NULL,
+    truncated      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS check_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    check_id   INTEGER NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
+    created_at TEXT    NOT NULL,
+    kind       TEXT    NOT NULL,
+    message    TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_check_events_check
+    ON check_events(check_id, id);
 """
 
 

@@ -6,7 +6,7 @@ import os
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 
-from . import db, planner, service
+from . import check_service, db, planner, service
 
 
 def _step_json(step: dict, labels: dict) -> dict:
@@ -123,6 +123,82 @@ def create_app(db_path: str | None = None) -> Flask:
             {**_step_json(s, session["action_labels"]), "revision": s["revision"]}
             for s in payload["history"]
         ]
+        return jsonify(payload)
+
+    # ---------- 两钟合录核对 ----------
+    @app.get("/checks")
+    def checks_index():
+        return render_template(
+            "checks.html",
+            checks=check_service.list_checks(),
+            completed=check_service.list_completed_sessions(),
+            form=request.args,
+        )
+
+    @app.post("/checks")
+    def create_check():
+        try:
+            check_id = check_service.create_check(request.form)
+        except service.ServiceError as exc:
+            flash(str(exc), "error")
+            return render_template(
+                "checks.html",
+                checks=check_service.list_checks(),
+                completed=check_service.list_completed_sessions(),
+                form=request.form,
+            ), 400
+        flash("核对单已建立，见下方核对结果。", "ok")
+        return redirect(url_for("check_detail", check_id=check_id))
+
+    @app.get("/checks/<int:check_id>")
+    def check_detail(check_id: int):
+        try:
+            check = check_service.get_check(check_id)
+        except service.ServiceError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("checks_index"))
+        return render_template("check_detail.html", check=check)
+
+    @app.post("/checks/<int:check_id>/label")
+    def label_sound(check_id: int):
+        try:
+            result = check_service.label_sound(check_id, request.form)
+        except service.ServiceError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("check_detail", check_id=check_id))
+        flash(result["message"], "ok")
+        return redirect(url_for("check_detail", check_id=check_id))
+
+    @app.post("/checks/<int:check_id>/delete")
+    def delete_check(check_id: int):
+        check_service.delete_check(check_id)
+        flash("已删除该核对单。", "ok")
+        return redirect(url_for("checks_index"))
+
+    @app.get("/api/checks/<int:check_id>")
+    def api_check(check_id: int):
+        try:
+            check = check_service.get_check(check_id)
+        except service.ServiceError as exc:
+            return jsonify({"error": str(exc)}), 404
+        result = check["result"]
+        payload = {k: v for k, v in check.items() if k != "result"}
+        payload["result"] = {
+            "feasible": result.feasible,
+            "reason": result.reason,
+            "verdict": result.verdict,
+            "verdict_label": result.verdict_label,
+            "truncated": result.truncated,
+            "possible_miss_sources": result.possible_miss_sources,
+            "solutions": [
+                {"assign": [
+                    {"sound_index": idx, "time": check["sounds"][idx],
+                     "source": sol.assign[idx]}
+                    for idx in sorted(sol.assign)],
+                 "misses": sol.misses}
+                for sol in result.solutions
+            ],
+        }
         return jsonify(payload)
 
     @app.get("/healthz")

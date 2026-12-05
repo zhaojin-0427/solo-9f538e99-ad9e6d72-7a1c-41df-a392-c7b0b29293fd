@@ -144,5 +144,112 @@ def main():
           f"计划放响 {sum(s['planned_strikes'] for s in data['steps'])} 轮")
 
 
+def complete_session(hand, next_strike, target, limit):
+    """建单并按计划回填到完工，返回完工单 id。"""
+    _, location, _ = post("/sessions", {
+        "hand": hand, "next_strike": next_strike, "target": target,
+        "limit": limit, "strategy": "min_strikes",
+    })
+    sid = sid_of(location)
+    while True:
+        _, page = get(f"/sessions/{sid}")
+        values = [field(page, "actual_hand"), field(page, "actual_next"),
+                  field(page, "actual_strikes")]
+        if not values[0]:
+            break
+        post(f"/sessions/{sid}/confirm", {
+            "actual_hand": values[0], "actual_next": values[1],
+            "actual_strikes": values[2],
+        })
+    data = api(sid)
+    assert data["status"] == "completed", data["status"]
+    print(f"  完工单 #{sid}：下一次敲击数 {data['next_strike']}")
+    return sid
+
+
+def check_api(check_id):
+    return json.loads(get(f"/api/checks/{check_id}")[1])
+
+
+def demo_checks():
+    print("== 两钟合录核对：先备两张完工单 ==")
+    sid_a = complete_session(3, 5, 6, 8)   # 完工时 next_strike=7
+    sid_b = complete_session(1, 1, 2, 2)   # 完工时 next_strike=3
+
+    print("== 场景 1：两座都敲齐 ==")
+    sounds = []
+    for k in range(7):
+        sounds.append(1000 + k * 1000 + 5)   # A 钟 7 声
+    for k in range(3):
+        sounds.append(1500 + k * 800 - 4)    # B 钟 3 声
+    sounds.sort()
+    _, location, _ = post("/checks", {
+        "session_a": sid_a, "session_b": sid_b,
+        "first_a": 1000, "interval_a": 1000, "jitter_a": 30,
+        "first_b": 1500, "interval_b": 800, "jitter_b": 30,
+        "sounds": ",".join(str(s) for s in sounds),
+    })
+    cid = sid_of(location)
+    data = check_api(cid)
+    r = data["result"]
+    print(f"  结论：{r['verdict_label']}；相容分法 {len(r['solutions'])} 种，"
+          f"漏敲可能 {r['possible_miss_sources'] or '无'}")
+
+    print("== 场景 2：A 钟漏第 2 击，漏后节拍照旧 ==")
+    miss_sounds = [t for t in sounds if t != 2005]
+    _, location, _ = post("/checks", {
+        "session_a": sid_a, "session_b": sid_b,
+        "first_a": 1000, "interval_a": 1000, "jitter_a": 30,
+        "first_b": 1500, "interval_b": 800, "jitter_b": 30,
+        "sounds": ",".join(str(s) for s in miss_sounds),
+    })
+    cid2 = sid_of(location)
+    r = check_api(cid2)["result"]
+    print(f"  结论：{r['verdict_label']}；漏敲 {r['solutions'][0]['misses']}")
+
+    print("== 场景 3：归属不明（两钟同节奏，同刻一声缺失），靠标注定案 ==")
+    # 两钟都按 1000ms 间隔、1000ms 首击；A 敲 7、B 敲 3，共 10 击，录 9 声
+    amb = [1002, 1008, 2003, 3001, 3009, 4002, 5005, 6004, 7006]
+    _, location, _ = post("/checks", {
+        "session_a": sid_a, "session_b": sid_b,
+        "first_a": 1000, "interval_a": 1000, "jitter_a": 30,
+        "first_b": 1000, "interval_b": 1000, "jitter_b": 30,
+        "sounds": ",".join(str(s) for s in amb),
+    })
+    cid3 = sid_of(location)
+    r = check_api(cid3)["result"]
+    print(f"  初次结论：{r['verdict_label']}；漏敲可能来源 {r['possible_miss_sources']}，"
+          f"分法 {len(r['solutions'])} 种")
+    # 把第 3 声（index 2，2003ms）标给 B 钟 -> 只能是 A 漏第 2 击
+    post(f"/checks/{cid3}/label", {"sound_index": 2, "source": "B"})
+    r = check_api(cid3)["result"]
+    print(f"  把 2003ms 标给 B 钟后：{r['verdict_label']}；"
+          f"漏敲 {r['solutions'][0]['misses']}")
+
+    print("== 场景 4：标注冲突 -> 退回，原标注与结果照旧 ==")
+    status, _, page = post(f"/checks/{cid3}/label",
+                           {"sound_index": 0, "source": "A"})
+    before = check_api(cid3)
+    # 同刻的第 2 声（index 1）也硬标 A，B 首击无处可对 -> 全部分法失效
+    status, _, _ = post(f"/checks/{cid3}/label",
+                        {"sound_index": 1, "source": "A"})
+    after = check_api(cid3)
+    print(f"  冲突标注后 labels 仍为 {after['labels']}（应为 {{'2': 'B', '0': 'A'}}），"
+          f"结论仍为 {after['result']['verdict_label']}")
+    print("  退回流水：", [e["kind"] for e in after["events"] if e["kind"] == "label_rejected"])
+
+    print("== 场景 5：实录无相符分法 -> 提示重听 ==")
+    _, location, _ = post("/checks", {
+        "session_a": sid_a, "session_b": sid_b,
+        "first_a": 1000, "interval_a": 1000, "jitter_a": 30,
+        "first_b": 1500, "interval_b": 800, "jitter_b": 30,
+        "sounds": ",".join(str(i) for i in range(1, 11)),
+    })
+    cid4 = sid_of(location)
+    r = check_api(cid4)["result"]
+    print(f"  feasible={r['feasible']}，结论：{r['verdict_label']}；原因：{r['reason'][:40]}...")
+
+
 if __name__ == "__main__":
     main()
+    demo_checks()

@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}核对单 #{{ check.id }} · 钟表馆{% endblock %}
+{% block content %}
+{% set result = check.result %}
+<section class="panel head-panel">
+  <div>
+    <h1>核对单 #{{ check.id }}</h1>
+    <p class="hint">
+      A 钟完工单
+      {% if check.session_a %}<a href="{{ url_for('session_detail', session_id=check.session_a.id) }}">#{{ check.session_a.id }}</a>{% else %}#{{ '已删除' }}{% endif %}
+      ，应敲 <strong>{{ check.expected_a }}</strong> 下；
+      B 钟完工单
+      {% if check.session_b %}<a href="{{ url_for('session_detail', session_id=check.session_b.id) }}">#{{ check.session_b.id }}</a>{% else %}#{{ '已删除' }}{% endif %}
+      ，应敲 <strong>{{ check.expected_b }}</strong> 下；
+      实录共 {{ check.sounds|length }} 声。每声容许 {{ check.tolerance }} 毫秒抄录误差。
+    </p>
+  </div>
+  <div class="status-box">
+    <span class="badge badge-check-{{ check.verdict }}">{{ check.verdict_label }}</span>
+    <div class="mono small">{{ check.created_at.replace('T', ' ') }}</div>
+    <form method="post" action="{{ url_for('delete_check', check_id=check.id) }}"
+          onsubmit="return confirm('删除这张核对单及其标注、流水？');">
+      <button class="ghost" type="submit">删除核对单</button>
+    </form>
+  </div>
+</section>
+
+<section class="stats">
+  <div class="stat">
+    <span class="stat-label">A 钟参数</span>
+    <span class="stat-value small-stat">首击 {{ check.clock_a.first }} ms</span>
+    <span class="stat-sub">间隔 {{ check.clock_a.interval }}，浮动 ±{{ check.clock_a.jitter }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">B 钟参数</span>
+    <span class="stat-value small-stat">首击 {{ check.clock_b.first }} ms</span>
+    <span class="stat-sub">间隔 {{ check.clock_b.interval }}，浮动 ±{{ check.clock_b.jitter }}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">相容分法</span>
+    <span class="stat-value">{{ result.solutions|length }} 种</span>
+    <span class="stat-sub">{% if check.truncated %}分法过多，仅展示前 {{ result.solutions|length }} 种{% else %}已穷举全部{% endif %}</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">漏敲可能</span>
+    <span class="stat-value">{{ result.possible_miss_sources|join(' / ') if result.possible_miss_sources else '无' }}</span>
+    <span class="stat-sub">两座合计至多漏 1 击</span>
+  </div>
+</section>
+
+{% if not result.feasible %}
+  <div class="notice notice-stop">
+    <strong>实录没有相符的分法，请重听。</strong>{{ result.reason }}
+  </div>
+{% elif result.verdict == 'ambiguous' %}
+  <div class="notice notice-warnbox">
+    <strong>归属不明。</strong>{{ result.reason }}
+  </div>
+{% elif result.verdict == 'complete' %}
+  <div class="notice notice-done">
+    <strong>两座都敲齐了。</strong>{{ result.reason }}
+  </div>
+{% else %}
+  <div class="notice notice-stop">
+    <strong>查出漏敲。</strong>{{ result.reason }}
+  </div>
+{% endif %}
+
+<section class="panel">
+  <h2>逐声归属（供重听）</h2>
+  <p class="hint">
+    “可行来源”是该声在所有相容分法里出现过的归属；只有一种时各分法口径一致。
+    听清某声后可在右侧标注或改标来源，提交后会重新核对；若新标注让所有分法失效，
+    系统会退回这次标注，原标注和结果照旧。
+  </p>
+  <table class="steps">
+    <thead>
+      <tr><th>第几声</th><th>时刻 (ms)</th><th>当前标注</th><th>可行来源</th><th>标注 / 改标</th></tr>
+    </thead>
+    <tbody>
+      {% for s in check.per_sound %}
+      <tr class="{% if s.label %}row-labeled{% elif not s.agreed %}row-pending{% endif %}">
+        <td>{{ loop.index }}</td>
+        <td class="mono">{{ s.time }}</td>
+        <td>
+          {% if s.label %}<span class="tag tag-source-{{ s.label }}">{{ s.label }} 钟</span>
+          {% else %}<span class="empty">未标注</span>{% endif %}
+        </td>
+        <td>
+          {% for src in s.possible_sources %}
+            <span class="tag tag-source-{{ src }}">{{ src }}</span>
+          {% else %}
+            <span class="empty">无（当前参数下对不上任何击）</span>
+          {% endfor %}
+          {% if s.agreed and s.possible_sources %}<span class="warn-dot">口径一致</span>{% endif %}
+        </td>
+        <td>
+          <form class="inline-form" method="post"
+                action="{{ url_for('label_sound', check_id=check.id) }}">
+            <input type="hidden" name="sound_index" value="{{ s.index }}">
+            <button name="source" value="A" type="submit"
+                    class="mini {% if s.label == 'A' %}picked{% endif %}">标 A</button>
+            <button name="source" value="B" type="submit"
+                    class="mini {% if s.label == 'B' %}picked{% endif %}">标 B</button>
+            {% if s.label %}
+            <button name="label_action" value="clear" type="submit"
+                    class="mini ghost-mini">清除</button>
+            {% else %}
+            <button type="button" class="mini ghost-mini" disabled>清除</button>
+            {% endif %}
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+{% if result.feasible %}
+<section class="panel muted">
+  <h2>相容分法明细（{{ result.solutions|length }} 种{% if check.truncated %}，已截断{% endif %}）</h2>
+  {% for sol in result.solutions %}
+  {% set counters = namespace(a=0, b=0) %}
+  <div class="solution">
+    <h3>
+      分法 {{ loop.index }}：
+      {% if sol.miss_source %}
+        <span class="badge badge-check-miss_{{ sol.miss_source|lower }}">
+          {{ sol.miss_source }} 钟漏敲第 {{ sol.misses[sol.miss_source] }} 击
+        </span>
+      {% else %}
+        <span class="badge badge-check-complete">两座都敲齐</span>
+      {% endif %}
+    </h3>
+    <table class="steps compact">
+      <thead><tr><th>实录第几声</th><th>时刻 (ms)</th><th>归属</th><th>对上该钟第几击</th></tr></thead>
+      <tbody>
+        {% for idx in sol.assign|sort %}
+        {% set src = sol.assign[idx] %}
+        {% if src == 'A' %}{% set counters.a = counters.a + 1 %}
+        {% else %}{% set counters.b = counters.b + 1 %}{% endif %}
+        <tr>
+          <td>{{ idx + 1 }}</td>
+          <td class="mono">{{ check.sounds[idx] }}</td>
+          <td><span class="tag tag-source-{{ src }}">{{ src }} 钟</span></td>
+          <td class="mono">
+            {% if src == 'A' %}A 钟第 {{ counters.a }} 击{% else %}B 钟第 {{ counters.b }} 击{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="panel muted">
+  <h2>流水</h2>
+  <ul class="timeline">
+    {% for e in check.events %}
+      <li><span class="mono small">{{ e.created_at.replace('T', ' ') }}</span>
+        <span class="ev ev-{{ e.kind }}">{{ e.message }}</span></li>
+    {% else %}
+      <li class="empty">暂无记录。</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

@@ -143,6 +143,50 @@ table.old td { padding: 6px 10px; }
 }
 .notice-stop { background: #f7e3e0; border: 1px solid #e0bdb8; color: var(--stop); }
 .notice-done { background: #e6efe8; border: 1px solid #bfd3c5; color: var(--ok); }
+.notice-warnbox { background: #fdf0d2; border: 1px solid #ecd6a6; color: var(--warn); }
+
+.badge-check-complete { background: #e6efe8; color: var(--ok); border-color: #bfd3c5; }
+.badge-check-miss_a, .badge-check-miss_b {
+  background: #f7e3e0; color: var(--stop); border-color: #e0bdb8;
+}
+.badge-check-ambiguous { background: #fdf0d2; color: var(--warn); border-color: #ecd6a6; }
+.badge-check-no_match { background: #eee8de; color: var(--muted); border-color: #ddd2c2; }
+
+.tag-source-A { background: #e3e8ef; color: #3a506c; border-color: #c9d3e0; }
+.tag-source-B { background: #f3e2d8; color: #8a4825; border-color: #e3c9b8; }
+
+tr.row-labeled td { background: #eef3e6; }
+.small-stat { font-size: 18px; }
+
+.inline-form { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+button.mini {
+  padding: 4px 12px; font-size: 13px; border-radius: 3px;
+  background: #efe5d2; color: var(--brass-dark); border: 1px solid #e0d1b6;
+}
+button.mini:hover { background: #e6d7bd; }
+button.mini.picked { background: var(--brass); color: #fff; }
+button.ghost-mini {
+  background: transparent; color: var(--muted); border: 1px solid var(--line);
+}
+button.ghost-mini:hover { background: #f0e9dc; }
+button.mini:disabled { opacity: .45; cursor: not-allowed; }
+
+textarea {
+  font: inherit; font-family: "SFMono-Regular", "Menlo", monospace;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px;
+  background: #fffdf8; color: var(--ink); resize: vertical;
+}
+textarea:focus { outline: 2px solid #c8a86e; outline-offset: 1px; }
+
+.solution {
+  border: 1px solid var(--line); border-radius: 5px;
+  padding: 12px 14px; margin-bottom: 14px; background: #fbf7ef;
+}
+.solution h3 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+table.compact th, table.compact td { padding: 5px 8px; font-size: 13px; }
+
+.ev-label_rejected { color: var(--stop); }
+.ev-labeled { color: var(--ok); }
 
 .stats {
   display: grid;
